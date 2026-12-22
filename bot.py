@@ -1,8 +1,6 @@
-
 import os
 import logging
 
-from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
@@ -16,16 +14,17 @@ from telegram.ext import (
     filters,
 )
 
-load_dotenv()
-
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+WEBHOOK_PATH = os.getenv("WEBHOOK_PATH")
+RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
+PORT = int(os.getenv("PORT", "10000"))
 
-if not BOT_TOKEN or not GEMINI_API_KEY:
-    raise RuntimeError("API keys are missing!")
+if not all([BOT_TOKEN, GEMINI_API_KEY, WEBHOOK_SECRET, WEBHOOK_PATH, RENDER_URL]):
+    raise RuntimeError("Missing environment variables!")
 
 ai = genai.Client(api_key=GEMINI_API_KEY)
-
 MODEL = "gemini-2.5-flash"
 
 logging.basicConfig(level=logging.INFO)
@@ -49,7 +48,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
-
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "/start - تشغيل البوت\n"
@@ -57,11 +55,9 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/reset - محادثة جديدة"
     )
 
-
 async def reset(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["history"] = []
     await update.message.reply_text("بدأنا محادثة جديدة 🔄")
-
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -72,14 +68,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text("محادثة جديدة! 💬")
 
     elif query.data == "help":
-        await query.message.reply_text(
-            "اكتب أي سؤال وسأحاول مساعدتك!"
-        )
-
+        await query.message.reply_text("اكتب أي سؤال وسأحاول مساعدتك!")
 
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
-
     history = context.user_data.setdefault("history", [])
 
     history.append({
@@ -117,10 +109,7 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except Exception:
         logging.exception("AI error")
-        await waiting.edit_text(
-            "حدث خطأ، حاول مرة ثانية بعد قليل."
-        )
-
+        await waiting.edit_text("حدث خطأ، حاول مرة ثانية بعد قليل.")
 
 def main():
     app = Application.builder().token(BOT_TOKEN).build()
@@ -129,15 +118,16 @@ def main():
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("reset", reset))
     app.add_handler(CallbackQueryHandler(buttons))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
 
-    app.add_handler(
-        MessageHandler(filters.TEXT & ~filters.COMMAND, chat)
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=PORT,
+        url_path=WEBHOOK_PATH,
+        webhook_url=f"{RENDER_URL.rstrip('/')}/{WEBHOOK_PATH}",
+        secret_token=WEBHOOK_SECRET,
+        allowed_updates=Update.ALL_TYPES,
     )
-
-    print("or:mdc is running!")
-
-    app.run_polling()
-
 
 if __name__ == "__main__":
     main()
